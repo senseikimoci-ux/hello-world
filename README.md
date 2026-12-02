@@ -1,2 +1,2 @@
-# hello-world
-Repository pertama, dibuat otomatis oleh Cindy
+# hello-Github
+Repository pertama, 
