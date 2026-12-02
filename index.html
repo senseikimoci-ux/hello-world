@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dino Jump</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    background: #f7f7f7;
+    color: #535353;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #202124; color: #e8eaed; }
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: 0.5px;
+  }
+  #wrap {
+    position: relative;
+    width: min(94vw, 720px);
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    background: transparent;
+  }
+  #hint {
+    font-size: 13px;
+    opacity: 0.7;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <h1>Dino Jump</h1>
+  <div id="wrap">
+    <canvas id="game" width="720" height="220"></canvas>
+  </div>
+  <p id="hint">Tekan Spasi / Panah Atas / klik untuk melompat — tahan untuk lompat lebih tinggi</p>
+
+<script>
+(function () {
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width;
+  const H = canvas.height;
+  const GROUND_Y = H - 40;
+
+  const css = getComputedStyle(document.body);
+  const fg = css.color;
+
+  let state, dino, obstacles, clouds, score, speed, spawnTimer, frame, best = 0;
+
+  function reset() {
+    state = "ready";
+    dino = { x: 60, y: GROUND_Y, w: 44, h: 48, vy: 0, onGround: true, ducking: false };
+    obstacles = [];
+    clouds = [
+      { x: W * 0.4, y: 40, s: 1 },
+      { x: W * 0.8, y: 70, s: 0.8 },
+    ];
+    score = 0;
+    speed = 6;
+    spawnTimer = 0;
+  }
+
+  function start() {
+    if (state === "over") reset();
+    state = "playing";
+  }
+
+  function jump() {
+    if (state === "ready") { start(); }
+    if (state === "over") { reset(); start(); return; }
+    if (dino.onGround) {
+      dino.vy = -12.5;
+      dino.onGround = false;
+    }
+  }
+
+  function spawnObstacle() {
+    const tall = Math.random() > 0.5;
+    const w = tall ? 26 : 30;
+    const h = tall ? 50 : 34;
+    obstacles.push({ x: W + 20, y: GROUND_Y, w, h });
+  }
+
+  function rectHit(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x &&
+           a.y - a.h < b.y && a.y > b.y - b.h;
+  }
+
+  function update() {
+    if (state !== "playing") return;
+
+    // physics
+    dino.vy += 0.6;
+    dino.y += dino.vy;
+    if (dino.y >= GROUND_Y) {
+      dino.y = GROUND_Y;
+      dino.vy = 0;
+      dino.onGround = true;
+    }
+
+    // speed & score
+    speed += 0.0008;
+    score += 0.1;
+
+    // spawn
+    spawnTimer -= speed;
+    if (spawnTimer <= 0) {
+      spawnObstacle();
+      spawnTimer = 90 + Math.random() * 70;
+    }
+
+    // move obstacles
+    for (const o of obstacles) o.x -= speed;
+    obstacles = obstacles.filter((o) => o.x + o.w > -10);
+
+    // clouds
+    for (const c of clouds) {
+      c.x -= speed * 0.2 * c.s;
+      if (c.x < -60) { c.x = W + 40; c.y = 30 + Math.random() * 60; }
+    }
+
+    // collision
+    for (const o of obstacles) {
+      if (rectHit(dino, o)) {
+        state = "over";
+        best = Math.max(best, Math.floor(score));
+      }
+    }
+  }
+
+  function drawCloud(c) {
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = fg;
+    const s = c.s;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, 22 * s, 9 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x + 18 * s, c.y + 3 * s, 16 * s, 7 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x - 16 * s, c.y + 3 * s, 14 * s, 6 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawDino() {
+    ctx.fillStyle = fg;
+    const x = dino.x, y = dino.y, w = dino.w, h = dino.h;
+    // body
+    ctx.fillRect(x, y - h, w, h);
+    // head
+    ctx.fillRect(x + w - 6, y - h - 14, 22, 20);
+    // eye
+    ctx.save();
+    ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
+    ctx.fillRect(x + w + 8, y - h - 8, 4, 4);
+    ctx.restore();
+    // legs (animate)
+    const step = state === "playing" && dino.onGround ? (Math.floor(score) % 2) : 0;
+    ctx.fillStyle = fg;
+    ctx.fillRect(x + 6, y, 8, step ? 6 : 10);
+    ctx.fillRect(x + w - 16, y, 8, step ? 10 : 6);
+    // tail
+    ctx.beginPath();
+    ctx.moveTo(x, y - h + 6);
+    ctx.lineTo(x - 14, y - h + 2);
+    ctx.lineTo(x, y - h + 20);
+    ctx.fill();
+  }
+
+  function drawObstacle(o) {
+    ctx.fillStyle = fg;
+    ctx.fillRect(o.x, o.y - o.h, o.w, o.h);
+    // little arms for cactus feel
+    ctx.fillRect(o.x - 6, o.y - o.h + 10, 6, 6);
+    ctx.fillRect(o.x + o.w, o.y - o.h + 16, 6, 6);
+  }
+
+  function drawGround() {
+    ctx.strokeStyle = fg;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y + 1);
+    ctx.lineTo(W, GROUND_Y + 1);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawScore() {
+    ctx.fillStyle = fg;
+    ctx.font = "600 18px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText("HI " + String(best).padStart(5, "0") + "  " + String(Math.floor(score)).padStart(5, "0"), W - 16, 30);
+    ctx.textAlign = "left";
+  }
+
+  function drawCenterText(title, sub) {
+    ctx.fillStyle = fg;
+    ctx.textAlign = "center";
+    ctx.font = "700 22px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(title, W / 2, H / 2 - 10);
+    ctx.font = "400 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.globalAlpha = 0.75;
+    ctx.fillText(sub, W / 2, H / 2 + 16);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = "left";
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+    clouds.forEach(drawCloud);
+    drawGround();
+    obstacles.forEach(drawObstacle);
+    drawDino();
+    drawScore();
+
+    if (state === "ready") drawCenterText("Dino Jump", "Tekan Spasi / klik untuk mulai");
+    if (state === "over") drawCenterText("Game Over", "Tekan Spasi / klik untuk main lagi");
+  }
+
+  function loop() {
+    update();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // input
+  function press() {
+    if (state === "over") { reset(); start(); jump(); return; }
+    if (state === "ready") { start(); }
+    jump();
+  }
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" || e.code === "ArrowUp") {
+      e.preventDefault();
+      press();
+    }
+  });
+  canvas.addEventListener("mousedown", press);
+  canvas.addEventListener("touchstart", (e) => { e.preventDefault(); press(); }, { passive: false });
+
+  reset();
+  loop();
+})();
+</script>
+</body>
+</html>
