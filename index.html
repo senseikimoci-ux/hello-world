@@ -72,6 +72,7 @@
   let best=0;try{best=+localStorage.getItem("domba-best")||0;}catch(e){}
 
   let st,sh,obs,dust,score,speed,gap,frame=0,off=0,flash=0,shake=0,overAt=0,duckHeld=false,lastW=60;
+  let audioCtx=null;
   const stars=Array.from({length:36},()=>({x:Math.random()*W,y:Math.random()*G*.6,r:Math.random()*1.4+.4,p:Math.random()*6}));
   const clouds=[{x:120,y:48,s:1},{x:420,y:84,s:.8},{x:690,y:40,s:1.1}];
   const flowers=Array.from({length:16},()=>({x:Math.random()*W,y:G+3+Math.random()*8,c:["#ff5c8a","#ffd23f","#ffffff","#b388ff"][Math.random()*4|0]}));
@@ -82,6 +83,29 @@
     score=0;speed=5.2;gap=50;lastW=60;seg={from:5.2,to:8,t:0,dur:420};
   }
   function start(){st="play";}
+
+  /* ---------- audio (Web Audio API, sintetis, tanpa file audio eksternal) ---------- */
+  function ensureAudio(){
+    if(audioCtx)return audioCtx;
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return null;
+    audioCtx=new AC();
+    return audioCtx;
+  }
+  function resumeAudio(){const c=ensureAudio();if(c&&c.state==="suspended")c.resume();}
+  function playTone({type="square",freq=440,freqEnd,dur=0.15,vol=0.1}){
+    const c=ensureAudio();if(!c)return;
+    const t=c.currentTime,o=c.createOscillator(),g=c.createGain();
+    o.type=type;
+    o.frequency.setValueAtTime(freq,t);
+    if(freqEnd)o.frequency.exponentialRampToValueAtTime(freqEnd,t+dur);
+    g.gain.setValueAtTime(vol,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g);g.connect(c.destination);
+    o.start(t);o.stop(t+dur+0.05);
+  }
+  function playJump(){playTone({type:"triangle",freq:520,freqEnd:1040,dur:0.14,vol:0.12});}
+  function playGameOver(){playTone({type:"sawtooth",freq:180,freqEnd:90,dur:0.7,vol:0.15});}
 
   /* ---------- obstacles ---------- */
   const TYPES={
@@ -205,7 +229,7 @@
     for(const o of obs){
       const ax=o.x+3,aw=o.w-6,at=o.y-o.h+3,ab=o.y-3;
       if(sx<ax+aw&&sx+sw>ax&&stp<ab&&sb>at){
-        st="over";overAt=performance.now();shake=12;
+        st="over";overAt=performance.now();shake=12;playGameOver();
         if(Math.floor(score)>best){best=Math.floor(score);try{localStorage.setItem("domba-best",best);}catch(e){}}
         break;
       }
@@ -213,8 +237,9 @@
   }
 
   /* ---------- input ---------- */
-  function jump(){if(!sh.air&&st==="play"){sh.vy=-13.4;sh.air=true;}}
+  function jump(){if(!sh.air&&st==="play"){sh.vy=-13.4;sh.air=true;playJump();}}
   function press(){
+    resumeAudio();
     if(st==="over"){if(performance.now()-overAt<450)return;reset();}
     if(st==="ready")start();
     jump();
@@ -229,6 +254,7 @@
     if(e.code==="ArrowDown"||e.code==="KeyS")duckHeld=false;
   });
   cv.addEventListener("pointerdown",e=>{
+    resumeAudio();
     e.preventDefault();
     const r=cv.getBoundingClientRect();
     if(st==="play"&&(e.clientY-r.top)/r.height>.68){duckHeld=true;}else press();
